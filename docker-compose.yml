@@ -1,0 +1,121 @@
+services:
+  postgres:
+    image: postgres:16
+    shm_size: "1gb"
+    command:
+      - postgres
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - max_parallel_workers=2
+      - -c
+      - work_mem=16MB
+    environment:
+      POSTGRES_DB: goszakup
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d goszakup"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  seaweed-master:
+    image: chrislusf/seaweedfs:latest
+    hostname: seaweed-master
+    command: >
+      master
+      -ip=seaweed-master
+      -ip.bind=0.0.0.0
+      -port=9333
+      -port.grpc=19333
+    ports:
+      - "9333:9333"
+      - "19333:19333"
+    volumes:
+      - seaweed_master_data:/data
+
+  seaweed-volume:
+    image: chrislusf/seaweedfs:latest
+    hostname: seaweed-volume
+    command: >
+      volume
+      -ip=seaweed-volume
+      -ip.bind=0.0.0.0
+      -mserver=seaweed-master:9333
+      -port=8080
+      -port.grpc=18080
+      -dir=/data
+    depends_on:
+      - seaweed-master
+    ports:
+      - "8080:8080"
+      - "18080:18080"
+    volumes:
+      - seaweed_volume_data:/data
+
+  seaweed-filer:
+    image: chrislusf/seaweedfs:latest
+    hostname: seaweed-filer
+    command: >
+      filer
+      -ip=seaweed-filer
+      -ip.bind=0.0.0.0
+      -master=seaweed-master:9333
+      -port=8888
+      -port.grpc=18888
+    depends_on:
+      - seaweed-master
+      - seaweed-volume
+    ports:
+      - "8888:8888"
+      - "18888:18888"
+
+  seaweeds3:
+    image: chrislusf/seaweedfs:latest
+    hostname: seaweeds3
+    command: >
+      s3
+      -filer=seaweed-filer:8888
+      -ip.bind=0.0.0.0
+      -port=8333
+    depends_on:
+      - seaweed-filer
+    ports:
+      - "8333:8333"
+    environment:
+      AWS_ACCESS_KEY_ID: any_access_key
+      AWS_SECRET_ACCESS_KEY: any_secret_key
+
+  parser:
+    build: .
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweeds3:
+        condition: service_started
+    restart: always
+    command: python -m app.main
+
+  contract_sync:
+    build: .
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweeds3:
+        condition: service_started
+    command: python /app/sync_contracts_to_seaweedfs.py
+    restart: "no"
+
+volumes:
+  pgdata:
+  seaweed_master_data:
+  seaweed_volume_data:

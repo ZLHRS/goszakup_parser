@@ -1,0 +1,6 @@
+httpx[http2]>=0.28.1
+sqlalchemy>=2.0.38
+asyncpg>=0.30.0
+pydantic-settings>=2.8.1
+aioboto3>=13.4.0
+python-dateutil>=2.9.0
